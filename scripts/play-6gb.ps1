@@ -20,6 +20,10 @@
 #   .\scripts\play-6gb.ps1 -Exe ... -Fast                              the measured levers together: -TexMaxDim 1024
 #                                                                      -NoTexturesInPc -SmallWhenFull -GpuProfile (each
 #                                                                      can still be given: -Fast -TexMaxDim 512)
+#   .\scripts\play-6gb.ps1 -Exe ... -UltraFast                         -Fast, DLSS Performance in place of the title's
+#                                                                      FSR4 (-Dlss off: not), and -PackBlocks
+#   .\scripts\play-6gb.ps1 -Exe ... -PackBlocks                        texture blocks packed and of 32 MB, so that free
+#                                                                      space inside them goes back to the card
 #   .\scripts\play-6gb.ps1 -Exe ... -PrepareOnly | -NoPrepare
 #
 # All this script writes is under -Root (default: the folder that holds the repository): the layer's cache
@@ -69,6 +73,14 @@ param(
     # The levers the first runs measured, together: the texture clamp at 1024 (unless -TexMaxDim is given), textures
     # past the card's budget kept on the card small (-NoTexturesInPc -SmallWhenFull), and -GpuProfile.
     [switch]$Fast,
+    # -Fast, and: DLSS Performance (unless -Dlss is given), which takes the title's FidelityFX upscaling (its FSR4,
+    # eight compute passes of 196 to 229 ms a frame through translation on an RTX 3050, run 4) on the Series S
+    # profile; and -PackBlocks (unless -PackBlocks:$false is given).
+    [switch]$UltraFast,
+    # VICTORY_POOL_PACK=1 and VICTORY_TEXTURE_BLOCK_MB=32 (upstream experiments): a texture goes into the fullest block
+    # it fits, and blocks are smaller, so blocks empty and go back to the card (run 4: 700 MB free inside texture
+    # blocks with the card at 5240 MB of the system's 5233 MB budget).
+    [switch]$PackBlocks,
     # Without the commit-by-kind line once a minute (VICTORY_MEMORY_MAP=1, on here: one long frame a minute).
     [switch]$NoMemoryMap,
     [switch]$PrepareOnly,
@@ -76,6 +88,11 @@ param(
     [hashtable]$More = @{}
 )
 $ErrorActionPreference = 'Stop'
+if ($UltraFast) {
+    $Fast = $true
+    if (-not $PSBoundParameters.ContainsKey('Dlss')) { $Dlss = 'performance' }
+    if (-not $PSBoundParameters.ContainsKey('PackBlocks')) { $PackBlocks = $true }
+}
 if ($Fast) {
     if ($TexMaxDim -eq 0) { $TexMaxDim = 1024 }
     $NoTexturesInPc = $true; $SmallWhenFull = $true; $GpuProfile = $true
@@ -151,6 +168,7 @@ if (-not $NoMemoryMap) { $settings.VICTORY_MEMORY_MAP = '1' }
 $settings.FOXH_MEM_LOG = '1'
 if ($Stats) { $settings.VICTORY_PANEL = '1' }
 if ($GpuProfile) { $settings.VICTORY_PROFILE = '1' }
+if ($PackBlocks) { $settings.VICTORY_POOL_PACK = '1'; $settings.VICTORY_TEXTURE_BLOCK_MB = '32' }
 $settings.VICTORY_CACHE_DIR = Join-Path $Root 'cache'
 foreach ($k in $More.Keys) { $settings[$k] = [string]$More[$k] }
 $console = if ($SeriesX) { 'series-x' } else { 'series-s' }

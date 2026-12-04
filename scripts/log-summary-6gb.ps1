@@ -77,10 +77,26 @@ foreach ($l in $lines) {
         }
     }
 }
+# The title's FSR4 upscaler: its eight compute passes, made together with its FFX_FSR4_* pipelines (run 4). DLSS takes
+# its dispatch (-Dlss), and then they do not run.
+$fsr4 = '8cbd7f5b9ce7530c', 'f7fc6c984427fef3', 'f46117391dd81461', '47d8c225abfcb246', '8b437ab61d8008fe', '528278df1274cb33',
+    '17af85f170e66f30', '477b52e73ddeb6f2'
 if ($profileLines -gt 0) {
     Write-Host ''
     Write-Host "== the passes that took the card longest, ms a frame over $profileLines profile lines (shader hashes for -LeaveOut)"
-    $passes.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { Write-Host ('  {0,8:N2} ms  {1}' -f ($_.Value / $profileLines), $_.Key) }
+    $ranked = @($passes.GetEnumerator() | Sort-Object Value -Descending)
+    $ranked | Select-Object -First 12 | ForEach-Object {
+        $tag = if ($_.Key -match 'compute ([0-9a-f]{16})' -and $fsr4 -contains $Matches[1]) { '   <- the title''s FSR4 (DLSS takes it: -Dlss)' } else { '' }
+        Write-Host ('  {0,8:N2} ms  {1}{2}' -f ($_.Value / $profileLines), $_.Key, $tag)
+    }
+    $fsrMs = ($ranked | Where-Object { $_.Key -match 'compute ([0-9a-f]{16})' -and $fsr4 -contains $Matches[1] } | Measure-Object Value -Sum).Sum / $profileLines
+    if ($fsrMs -gt 0) { Write-Host ('  the title''s FSR4 in all: {0:N1} ms a frame' -f $fsrMs) }
+    # Candidates for -LeaveOut: the costliest compute passes that are not the FSR4's. Untested: a pass left out may be
+    # one the scene needs (lighting, culling); try one at a time and look.
+    $cand = @($ranked | ForEach-Object { if ($_.Key -match '^dispatches \[compute ([0-9a-f]{16})\]$' -and $fsr4 -notcontains $Matches[1]) { $Matches[1] } } | Select-Object -First 3)
+    if ($cand.Count -gt 0) {
+        Write-Host "  to try, one at a time and look (untested): -LeaveOut $($cand[0])   then   -LeaveOut $($cand -join ',')"
+    }
 }
 Show "the card's memory" @($lines | Where-Object { $_ -match "the card's memory by what holds it|video memory as the system counts it" })
 Show "the PC's memory and commit" @($lines | Where-Object { $_ -match "the PC's memory: this process has" })

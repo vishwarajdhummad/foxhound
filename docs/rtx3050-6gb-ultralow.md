@@ -145,6 +145,25 @@ free. `-Fast` puts together what that measured: `-TexMaxDim 1024 -NoTexturesInPc
 .\scripts\play-6gb.ps1 -Exe <game.exe> -Fast -TexMaxDim 512     # with a harder clamp
 ```
 
+Run 4 (`-Fast`), seven minutes without a fault: 3.0 frames a second, 336 ms a frame: the CPU 25 ms (70 in run 3),
+the card 294 ms (87 %), copying back 16 ms; no texture in the PC's memory. The card's time was 277 ms of compute
+dispatches, and eight single dispatches a frame took 208 ms of it on average: the title's FSR4 upscaler, whose
+eight passes (`FFX_FSR4_PASS_21` to `_26`, the auto-exposure and RCAS passes) were made and first bound together,
+run through translation. On the Series S profile DLSS takes the title's FidelityFX upscaling without a title
+profile (`apps/victory/src/run.rs`: only Series X needs the upscaler route), as the README's settings for 6 and
+8 GB cards have it (DLSS Performance). The card stood at 5240 MB of the system's 5233 MB budget with 700 MB free
+inside texture blocks.
+
+`-UltraFast` is `-Fast` with DLSS Performance (`-Dlss off`: not) and `-PackBlocks` (`VICTORY_POOL_PACK=1`,
+`VICTORY_TEXTURE_BLOCK_MB=32`, upstream's experiments for free space inside blocks; `-PackBlocks:$false`: not). The
+summary marks the FSR4 passes and names the costliest other compute passes to try with `-LeaveOut`, one at a time.
+
+Upstream switches for the CPU and the copy back, checked in this commit (all exist): `VICTORY_WC_NO_BACK=1` with
+`VICTORY_WC_NO_BACK_MIN_KB=1024`, `VICTORY_FAULT_UNLOCKED=1`, `VICTORY_SOFT_VIEWS=copies`, `VICTORY_THIN=1`,
+`VICTORY_EARLY_DEPTH=1` and `VICTORY_RELAY=2` are in every run of the script (upstream's Base);
+`VICTORY_THIN_BAKE` is 2 when unset (the baked-colour fix); `VICTORY_LATE_WAIT` unset with the relay on is stage 3
+(the card finishes a frame while the title records the next), so `VICTORY_LATE_WAIT=2` would overlap less.
+
 Play the same stretch each time (a few minutes from the same save). After each run:
 `.\scripts\log-summary-6gb.ps1` prints the switches, frame times over the run (median, p95, p99, frames over 50 and
 100 ms), the card's memory, the PC's memory and commit, the fork's lines and faults.
