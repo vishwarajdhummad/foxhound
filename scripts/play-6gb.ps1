@@ -11,6 +11,7 @@
 #   .\scripts\play-6gb.ps1 -Exe ... -Ambient off                       no lighting estimate (darker indoors)
 #   .\scripts\play-6gb.ps1 -Exe ... -LeaveOut 0123456789abcdef,...     pipelines left out by shader hash
 #   .\scripts\play-6gb.ps1 -Exe ... -VramMb 0                          Windows' budget for the card, not 4600 MB
+#   .\scripts\play-6gb.ps1 -Exe ... -AllocatorTrim 0                   lists' allocators kept as upstream (no trim)
 #   .\scripts\play-6gb.ps1 -Exe ... -Stats                             the statistics box on screen (F3 hides it)
 #   .\scripts\play-6gb.ps1 -Exe ... -More @{VICTORY_X='1'}             add or override any switch
 #   .\scripts\play-6gb.ps1 -Exe ... -PrepareOnly | -NoPrepare
@@ -30,6 +31,11 @@ param(
     [ValidateRange(0, 65536)][int]$VramMb = 4600,
     # Without the launcher's "Save PC memory" set (it is on here).
     [switch]$NoSavePcMemory,
+    # Host lists' command allocators taken anew once this many seconds old (VICTORY_ALLOCATOR_TRIM=1,
+    # VICTORY_ALLOCATOR_TRIM_S; 5 to 3600); 0: off, as upstream. On by default here: without it some 1,600
+    # allocators kept their largest recording and filled the PC memory the card shares (7.4 GB on 16 GB of RAM)
+    # until a list did not close (0x8007000E).
+    [ValidateRange(0, 3600)][int]$AllocatorTrim = 30,
     # DLSS Super Resolution; needs NVIDIA Streamline (VICTORY_STREAMLINE_DIR) and a title profile with the upscaler's
     # part, without which the layer refuses it and says so in the log.
     [ValidateSet('off', 'dlaa', 'quality', 'balanced', 'performance', 'ultraperformance')][string]$Dlss = 'off',
@@ -106,10 +112,14 @@ switch ($Ambient) {
 }
 if ($LeaveOut) { $settings.VICTORY_LEAVE_OUT = $LeaveOut }
 if ($SmallWhenFull) { $settings.VICTORY_SMALL_WHEN_FULL = '1' }
+if ($AllocatorTrim -gt 0) {
+    $settings.VICTORY_ALLOCATOR_TRIM = '1'; $settings.VICTORY_ALLOCATOR_TRIM_S = [string][math]::Max($AllocatorTrim, 5)
+}
 # The fork's own changes, only when asked for. The preset's parts are switched off here: this script sets the
 # upstream switches itself, so a run has exactly the changes its command line names.
 if ($TexMaxDim -gt 0) {
     $settings.FOXH_LOW_VRAM_6GB = '1'; $settings.FOXH_LV_BUDGET_MB = '0'; $settings.FOXH_LV_SMALL_WHEN_FULL = '0'
+    $settings.FOXH_LV_ALLOCATOR_TRIM = '0'
     $settings.FOXH_TEX_MAX_DIM = [string]$TexMaxDim
     $settings.FOXH_TEX_CLAMP_BC_ONLY = if ($TexClampAll) { '0' } else { '1' }
 }

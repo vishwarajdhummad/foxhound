@@ -19,11 +19,13 @@ fork's code acts.
 | `FOXH_LOW_VRAM_6GB` | off | `1`: the fork's switches below act |
 | `FOXH_LV_BUDGET_MB` | `4600` | sets `VICTORY_VRAM_BUDGET_MB` (the most of the card's memory the layer plans with), unless you set that yourself; `0`: not set |
 | `FOXH_LV_SMALL_WHEN_FULL` | on | sets `VICTORY_SMALL_WHEN_FULL=1` (a new texture with no room anywhere is made from its small levels, then grows), unless you set it yourself; `0`: not set |
+| `FOXH_LV_ALLOCATOR_TRIM` | on | sets `VICTORY_ALLOCATOR_TRIM=1` (a host list's command allocator is taken anew once 30 s old, `VICTORY_ALLOCATOR_TRIM_S`), unless you set it yourself; `0`: not set |
 | `FOXH_TEX_MAX_DIM` | `1024` | host copies of textures the title fills keep no level larger than this many texels a side (64 to 16384); `0`: off |
 | `FOXH_TEX_CLAMP_BC_ONLY` | on | only block-compressed textures are clamped; `0`: every format |
 | `FOXH_DXC_LOCAL` | off (not under the master switch) | `1`: `victory translate --validate` takes `dxc\dxil.dll` beside `victory.exe` first and prints the validator's version |
 
-`FOXH_LOW_VRAM_6GB=1` alone therefore gives the 4600 MB budget, small textures when full and the 1024 clamp. That
+`FOXH_LOW_VRAM_6GB=1` alone therefore gives the 4600 MB budget, small textures when full, the allocator trim and
+the 1024 clamp. That
 is the one line to put in a launcher's launch options. `scripts\play-6gb.ps1` instead sets each part explicitly, so
 a run has exactly the changes its command line names.
 
@@ -65,6 +67,8 @@ every power of two, and `rtx3050-6gb-ultralow: a WxH texture the title copies on
 | Fewer copies back to title memory | `VICTORY_WC_NO_BACK=1` (on in the launcher and the scripts), `VICTORY_READBACK_LATEST`, `VICTORY_TEXTURES_BACK` |
 | Less commit on 16 GB | the launcher's "Save PC memory": `VICTORY_WINDOW_KB=1024`, `VICTORY_WINDOW_TAILS=1`, `VICTORY_LOOSE_READ=1`, `VICTORY_STREAM_BOUND=1` |
 | Commit by kind in the log | `VICTORY_MEMORY_MAP=1` (one long frame a minute) |
+| Command allocators that keep their largest recording | `VICTORY_ALLOCATOR_TRIM=1`, `VICTORY_ALLOCATOR_TRIM_S` (off upstream; on in the preset and the script) |
+| Textures past the card's budget in the PC's memory | `VICTORY_TEXTURES_IN_PC` (on; `0`: they wait, black meanwhile), up to 3/4 of the shared budget |
 
 ### DXC
 
@@ -72,6 +76,16 @@ The layer writes DXIL with its own emitter and signs it with the container hash 
 (`crates\victory-shader\src\emit\container.rs`). No `dxcompiler.dll` or `dxil.dll` is loaded while a title runs, so
 a newer DXC changes neither the shaders' size nor the driver's compile stalls. `dxil.dll` is used only by tests and by
 `victory translate --validate`, which `FOXH_DXC_LOCAL=1` points at a local `dxc\` folder.
+
+### The first runs (RTX 3050 6 GB, 16 GB, baseline)
+
+Two baseline runs without the trim, Series S, budget 4600 MB: the card stayed under its budget (4.1 to 4.3 GB),
+commit had 20 GB left, and the run ended after about three minutes with "a host command list did not close
+(0x8007000E)". The memory that ran out is the PC's memory the card shares, which Windows sizes at half the RAM
+(a budget of 7376 MB here): the memory map's "write-combined" part stood at 7330 MB, holding some 1,600 command
+allocators (1,451 host lists and 148 preludes) and up to some 11,000 textures made in the PC's memory as the card
+was past its budget. Hence the allocator trim in the preset and the script, and the clamp's second purpose here:
+fewer textures past the card's budget, so fewer of them in the shared memory.
 
 ## Build
 

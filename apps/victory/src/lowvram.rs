@@ -13,6 +13,13 @@
 //!   the card nor in the PC's memory is made from its small levels instead
 //!   of waiting (black or wrong surfaces meanwhile), and grows when there is
 //!   room again.
+//! - `FOXH_LV_ALLOCATOR_TRIM` (on; `0`: not set here):
+//!   `VICTORY_ALLOCATOR_TRIM=1`, a host list's command allocator is taken
+//!   anew once it is 30 seconds old (`VICTORY_ALLOCATOR_TRIM_S`). An
+//!   allocator never gives back the memory of the most its list ever
+//!   recorded; some 1,600 of them held the PC's memory the card shares
+//!   (half the RAM: 7.4 GB on 16 GB) until a list did not close for want of
+//!   memory (0x8007000E, the first runs on an RTX 3050 6 GB).
 //!
 //! The layer's own parts (`FOXH_TEX_MAX_DIM`, `FOXH_TEX_CLAMP_BC_ONLY`) are
 //! read where they act (`victory_gpu`'s `lowvram` module).
@@ -48,6 +55,13 @@ pub(crate) fn apply() -> Vec<String> {
         );
     } else {
         set_unless_given("VICTORY_SMALL_WHEN_FULL", "1", &mut said);
+    }
+    if switch("FOXH_LV_ALLOCATOR_TRIM", "1").trim() == "0" {
+        said.push(
+            "VICTORY_ALLOCATOR_TRIM not set by the preset (FOXH_LV_ALLOCATOR_TRIM=0)".to_owned(),
+        );
+    } else {
+        set_unless_given("VICTORY_ALLOCATOR_TRIM", "1", &mut said);
     }
     said
 }
