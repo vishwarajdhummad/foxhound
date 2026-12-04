@@ -21,7 +21,7 @@ function Show([string]$title, [string[]]$found) {
 Write-Host "Log: $Log"
 $lines | Where-Object { $_ -like '# console=*' } | Select-Object -First 1 | ForEach-Object { Write-Host $_ }
 
-$fork = @($lines | Where-Object { $_ -match 'rtx3050-6gb-ultralow|^foxh:' })
+$fork = @($lines | Where-Object { $_ -match 'rtx3050-6gb-ultralow|^foxh:' -and $_ -notmatch 'FOXH_MEM_LOG' })
 Write-Host ''
 Write-Host "== the fork's lines ($($fork.Count))"
 $fork | Select-Object -First 8 | ForEach-Object { Write-Host "  $_" }
@@ -45,6 +45,7 @@ if ($frames.Count -gt 0) {
 Show 'frame rate and the GPU' @($lines | Where-Object { $_ -match '\d fps, [\d.]+ ms/frame' } | ForEach-Object { ($_ -replace '^.*?(\d[\d.]* fps, [\d.]+ ms/frame \([^)]*\)).*$', '$1') })
 Show "the card's memory" @($lines | Where-Object { $_ -match "the card's memory by what holds it|video memory as the system counts it" })
 Show "the PC's memory and commit" @($lines | Where-Object { $_ -match "the PC's memory: this process has" })
+Show 'memory every few seconds: card, shared with the card, physical (FOXH_MEM_LOG)' @($lines | Where-Object { $_ -match 'FOXH_MEM_LOG\)' } | ForEach-Object { $_ -replace '^.*?rtx3050-6gb-ultralow: memory: ', '' })
 Show 'commit by kind (VICTORY_MEMORY_MAP; "write-combined" is the PC memory the card shares)' @($lines | Where-Object { $_ -match 'memory map \(' })
 Show "textures in the PC's memory (the card past its budget)" @($lines | Where-Object { $_ -match "textures in the PC's memory now|textures made in the PC's memory, the card having no room" })
 Show 'textures from smaller levels (clamp, held levels, made small)' @($lines | Where-Object { $_ -notlike '#*' -and $_ -match 'FOXH_TEX_MAX_DIM|textures from the first level viewed|made small for want of room' })

@@ -19,6 +19,12 @@
 //!   at the coordinates of level 0 (heights, look-up tables), which a copy
 //!   without that level answers with zeros.
 //!
+//! - `FOXH_MEM_LOG=1` (not under the master switch; log only): every few
+//!   seconds a line of the card's own memory, the PC's memory shared with
+//!   the card (half the RAM, where command lists, upload buffers and
+//!   textures past the card's budget live), the PC's physical memory free
+//!   and the commit left, with the peaks since the start ([`log_memory`]).
+//!
 //! The preset of upstream switches (`VICTORY_VRAM_BUDGET_MB`,
 //! `VICTORY_SMALL_WHEN_FULL`) is set by the `victory` program before the
 //! layer starts (`apps/victory/src/lowvram.rs`).
@@ -148,6 +154,56 @@ pub(crate) fn note_kept_whole(width: u64, height: u32, replaced: bool) {
              kept whole (FOXH_TEX_MAX_DIM)"
         );
     }
+}
+
+/// Whether [`log_memory`] logs (`FOXH_MEM_LOG=1`).
+fn mem_log() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("FOXH_MEM_LOG").is_some_and(|v| v == "1"))
+}
+
+/// Peaks since the start: the card's own memory in use, the shared memory in
+/// use; the least physical memory free (`u64::MAX`: no look yet).
+static PEAKS: [AtomicU64; 3] = [
+    AtomicU64::new(0),
+    AtomicU64::new(0),
+    AtomicU64::new(u64::MAX),
+];
+
+/// With `FOXH_MEM_LOG=1`: one line of the card's own memory and the PC's
+/// memory shared with the card (`groups`: budget, use, available for
+/// reservation, reserved, as `crate::host::Host::video_memory_groups` gives
+/// them) and of the PC's physical memory and commit (`system`: physical,
+/// free, commit limit, commit left, as `crate::residency::system_memory`
+/// gives them), with the peaks since the start. Called every few seconds.
+pub(crate) fn log_memory(groups: Option<[[u64; 4]; 2]>, system: Option<[u64; 4]>) {
+    if !mem_log() {
+        return;
+    }
+    let mb = |b: u64| b >> 20;
+    let [own, shared] = groups.unwrap_or_default();
+    let [physical, free, limit, left] = system.unwrap_or_default();
+    let peak_own = PEAKS[0].fetch_max(own[1], Ordering::Relaxed).max(own[1]);
+    let peak_shared = PEAKS[1]
+        .fetch_max(shared[1], Ordering::Relaxed)
+        .max(shared[1]);
+    let least_free = PEAKS[2].fetch_min(free, Ordering::Relaxed).min(free);
+    tracing::info!(
+        "rtx3050-6gb-ultralow: memory: the card's own {} of {} MB (peak {}); the PC's shared with \
+         the card {} of {} MB (peak {}); physical free {} of {} MB (least {}); commit left {} of {} MB \
+         (FOXH_MEM_LOG)",
+        mb(own[1]),
+        mb(own[0]),
+        mb(peak_own),
+        mb(shared[1]),
+        mb(shared[0]),
+        mb(peak_shared),
+        mb(free),
+        mb(physical),
+        mb(least_free),
+        mb(left),
+        mb(limit)
+    );
 }
 
 #[cfg(test)]

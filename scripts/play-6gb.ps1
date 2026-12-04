@@ -12,6 +12,8 @@
 #   .\scripts\play-6gb.ps1 -Exe ... -LeaveOut 0123456789abcdef,...     pipelines left out by shader hash
 #   .\scripts\play-6gb.ps1 -Exe ... -VramMb 0                          Windows' budget for the card, not 4600 MB
 #   .\scripts\play-6gb.ps1 -Exe ... -AllocatorTrim 0                   lists' allocators kept as upstream (no trim)
+#   .\scripts\play-6gb.ps1 -Exe ... -NoTexturesInPc -SmallWhenFull     textures past the card's budget stay on the
+#                                                                      card, small, not in the PC's memory
 #   .\scripts\play-6gb.ps1 -Exe ... -Stats                             the statistics box on screen (F3 hides it)
 #   .\scripts\play-6gb.ps1 -Exe ... -More @{VICTORY_X='1'}             add or override any switch
 #   .\scripts\play-6gb.ps1 -Exe ... -PrepareOnly | -NoPrepare
@@ -47,6 +49,10 @@ param(
     [switch]$TexClampAll,
     # VICTORY_SMALL_WHEN_FULL=1: with no room for a new texture anywhere, it is made from its small levels.
     [switch]$SmallWhenFull,
+    # VICTORY_TEXTURES_IN_PC=0: no texture is made in the PC's memory when the card is past its budget (with
+    # -SmallWhenFull it is made small on the card instead; without, it waits, black). The PC's memory such textures
+    # take must stay in physical memory while the card uses them: with 16 GB that ran out (0x8007000E).
+    [switch]$NoTexturesInPc,
     # The layer's estimate of indirect light and reflections: per frame (as upstream), one constant, or none.
     [ValidateSet('estimate', 'constant', 'off')][string]$Ambient = 'estimate',
     # Shader hashes (16 hex digits, comma-separated) whose pipelines are left out (VICTORY_LEAVE_OUT).
@@ -112,6 +118,7 @@ switch ($Ambient) {
 }
 if ($LeaveOut) { $settings.VICTORY_LEAVE_OUT = $LeaveOut }
 if ($SmallWhenFull) { $settings.VICTORY_SMALL_WHEN_FULL = '1' }
+if ($NoTexturesInPc) { $settings.VICTORY_TEXTURES_IN_PC = '0' }
 if ($AllocatorTrim -gt 0) {
     $settings.VICTORY_ALLOCATOR_TRIM = '1'; $settings.VICTORY_ALLOCATOR_TRIM_S = [string][math]::Max($AllocatorTrim, 5)
 }
@@ -125,6 +132,8 @@ if ($TexMaxDim -gt 0) {
 }
 # Telemetry: frame times, the card's memory and the PC's are logged in every run; this adds the commit by kind.
 if (-not $NoMemoryMap) { $settings.VICTORY_MEMORY_MAP = '1' }
+# The fork's memory line every few seconds: the card's, the shared and the physical memory (log only).
+$settings.FOXH_MEM_LOG = '1'
 if ($Stats) { $settings.VICTORY_PANEL = '1' }
 $settings.VICTORY_CACHE_DIR = Join-Path $Root 'cache'
 foreach ($k in $More.Keys) { $settings[$k] = [string]$More[$k] }

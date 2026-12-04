@@ -12462,6 +12462,11 @@ impl Meter {
                     crate::descriptor::host::STALE[3].load(Ordering::Relaxed),
                     crate::descriptor::host::STALE[4].load(Ordering::Relaxed)
                 );
+                // The `rtx3050-6gb-ultralow` fork's memory line (`FOXH_MEM_LOG=1`; log only).
+                crate::lowvram::log_memory(
+                    host().and_then(|h| h.video_memory_groups()),
+                    crate::residency::system_memory(),
+                );
                 tracing::info!(
                     "list upload buffers made since the last such line because the pool had none of the size \
                      (VICTORY_LIST_UPLOAD_FLOOR): {}; the PC's memory is short now: {}",

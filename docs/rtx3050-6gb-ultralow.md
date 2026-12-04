@@ -22,6 +22,7 @@ fork's code acts.
 | `FOXH_LV_ALLOCATOR_TRIM` | on | sets `VICTORY_ALLOCATOR_TRIM=1` (a host list's command allocator is taken anew once 30 s old, `VICTORY_ALLOCATOR_TRIM_S`), unless you set it yourself; `0`: not set |
 | `FOXH_TEX_MAX_DIM` | `1024` | host copies of textures the title fills keep no level larger than this many texels a side (64 to 16384); `0`: off |
 | `FOXH_TEX_CLAMP_BC_ONLY` | on | only block-compressed textures are clamped; `0`: every format |
+| `FOXH_MEM_LOG` | off (not under the master switch; the script sets it) | `1`: every few seconds a line of the card's own memory, the PC's memory shared with the card and the PC's physical memory and commit, with peaks (log only) |
 | `FOXH_DXC_LOCAL` | off (not under the master switch) | `1`: `victory translate --validate` takes `dxc\dxil.dll` beside `victory.exe` first and prints the validator's version |
 
 `FOXH_LOW_VRAM_6GB=1` alone therefore gives the 4600 MB budget, small textures when full, the allocator trim and
@@ -86,6 +87,15 @@ commit had 20 GB left, and the run ended after about three minutes with "a host 
 allocators (1,451 host lists and 148 preludes) and up to some 11,000 textures made in the PC's memory as the card
 was past its budget. Hence the allocator trim in the preset and the script, and the clamp's second purpose here:
 fewer textures past the card's budget, so fewer of them in the shared memory.
+
+The third run (the trim and `FOXH_TEX_MAX_DIM=1024`) ran faster (2 to 3 frames a second instead of 0.2) and
+failed sooner, after a minute, as a list did not reset (0x8007000E): 21,000 textures had been made in the PC's
+memory within 30 seconds (1.8 GB; some 16,000 there at once) with the card at its texture line, and the PC had
+259 MB of its 16 GB of physical memory free, with 22 GB of commit left. What the card uses of the PC's memory
+must be in physical memory while it is used; with that full, the system could not place a command list's memory.
+Next to test: `-NoTexturesInPc -SmallWhenFull` (`VICTORY_TEXTURES_IN_PC=0`, `VICTORY_SMALL_WHEN_FULL=1`), which
+keep textures past the card's budget on the card, from their small levels, and `FOXH_MEM_LOG` to see the shared
+and physical memory every few seconds.
 
 ## Build
 
