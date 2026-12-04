@@ -43,6 +43,45 @@ if ($frames.Count -gt 0) {
     Write-Host '== frame times: none logged (the run ended before its first frames?)'
 }
 Show 'frame rate and the GPU' @($lines | Where-Object { $_ -match '\d fps, [\d.]+ ms/frame' } | ForEach-Object { ($_ -replace '^.*?(\d[\d.]* fps, [\d.]+ ms/frame \([^)]*\)).*$', '$1') })
+
+# Where a frame's time goes, from the frame-rate lines (one each 5 s): the CPU preparing it, the card, copying back.
+# Loading screens (under 100 draws a frame) apart, as they run at 30 frames a second with nothing drawn.
+$stages = @($lines | ForEach-Object {
+    if ($_ -match '([\d.]+) fps, ([\d.]+) ms/frame \(([\d.]+) preparing.*?; ([\d.]+) on the GPU; ([\d.]+) copying back.*?\), (\d+) draws/frame, dropped (\d+) without a host pipeline \((\d+) being made\)') {
+        [pscustomobject]@{ Fps = [double]$Matches[1]; Ms = [double]$Matches[2]; Prep = [double]$Matches[3]; Gpu = [double]$Matches[4]
+            Back = [double]$Matches[5]; Draws = [int]$Matches[6]; NoPipe = [int]$Matches[7]; Making = [int]$Matches[8] }
+    }
+})
+function Get-Median([double[]]$v) { if ($v.Count -eq 0) { return 0 }; $s = @($v | Sort-Object); $s[[int](($s.Count - 1) / 2)] }
+$game = @($stages | Where-Object Draws -ge 100)
+Write-Host ''
+if ($game.Count -gt 0) {
+    $ms = Get-Median $game.Ms; $gpu = Get-Median $game.Gpu
+    Write-Host ('== where a frame goes, in game ({0} lines of 5 s; {1} loading-screen lines apart): median {2:N1} fps, {3:N0} ms a frame: the CPU preparing {4:N0} ms, the card {5:N0} ms ({6:N0} % of the frame; worst {7:N0}), copying back {8:N0} ms; {9:N0} draws a frame, {10:N0} of them waiting for a pipeline' -f `
+        $game.Count, ($stages.Count - $game.Count), (Get-Median $game.Fps), $ms, (Get-Median $game.Prep), $gpu, ($gpu * 100 / [math]::Max($ms, 1)),
+        ($game | Measure-Object Gpu -Maximum).Maximum, (Get-Median $game.Back), (Get-Median ($game | ForEach-Object { [double]$_.Draws })), (Get-Median ($game | ForEach-Object { [double]$_.NoPipe })))
+} else {
+    Write-Host '== where a frame goes: no in-game frame-rate line (100 draws a frame or more) yet'
+}
+# With -GpuProfile (VICTORY_PROFILE=1): the card's time by kind, and the passes that took it longest over the run.
+Show "the card's time by kind of command (VICTORY_PROFILE)" @($lines | Where-Object { $_ -match 'card profile \(VICTORY_PROFILE\) per frame over' } | ForEach-Object { $_ -replace '^.*?card profile \(VICTORY_PROFILE\) per frame over ', '' })
+$passes = @{}; $profileLines = 0
+foreach ($l in $lines) {
+    if ($l -match 'the passes that took the card longest per frame \(\d+ shader sets\): (.*)$') {
+        $profileLines++
+        foreach ($p in ($Matches[1] -split ' \| ')) {
+            if ($p -match '^([\d.]+) ms x([\d.]+) (.+)$') {
+                if (-not $passes.ContainsKey($Matches[3])) { $passes[$Matches[3]] = [double]0 }
+                $passes[$Matches[3]] += [double]$Matches[1]
+            }
+        }
+    }
+}
+if ($profileLines -gt 0) {
+    Write-Host ''
+    Write-Host "== the passes that took the card longest, ms a frame over $profileLines profile lines (shader hashes for -LeaveOut)"
+    $passes.GetEnumerator() | Sort-Object Value -Descending | Select-Object -First 12 | ForEach-Object { Write-Host ('  {0,8:N2} ms  {1}' -f ($_.Value / $profileLines), $_.Key) }
+}
 Show "the card's memory" @($lines | Where-Object { $_ -match "the card's memory by what holds it|video memory as the system counts it" })
 Show "the PC's memory and commit" @($lines | Where-Object { $_ -match "the PC's memory: this process has" })
 Show 'memory every few seconds: card, shared with the card, physical (FOXH_MEM_LOG)' @($lines | Where-Object { $_ -match 'FOXH_MEM_LOG\)' } | ForEach-Object { $_ -replace '^.*?rtx3050-6gb-ultralow: memory: ', '' })

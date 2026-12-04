@@ -16,6 +16,10 @@
 #                                                                      card, small, not in the PC's memory
 #   .\scripts\play-6gb.ps1 -Exe ... -Stats                             the statistics box on screen (F3 hides it)
 #   .\scripts\play-6gb.ps1 -Exe ... -More @{VICTORY_X='1'}             add or override any switch
+#   .\scripts\play-6gb.ps1 -Exe ... -GpuProfile                        the card's time by pass in the log (VICTORY_PROFILE)
+#   .\scripts\play-6gb.ps1 -Exe ... -Fast                              the measured levers together: -TexMaxDim 1024
+#                                                                      -NoTexturesInPc -SmallWhenFull -GpuProfile (each
+#                                                                      can still be given: -Fast -TexMaxDim 512)
 #   .\scripts\play-6gb.ps1 -Exe ... -PrepareOnly | -NoPrepare
 #
 # All this script writes is under -Root (default: the folder that holds the repository): the layer's cache
@@ -58,6 +62,13 @@ param(
     # Shader hashes (16 hex digits, comma-separated) whose pipelines are left out (VICTORY_LEAVE_OUT).
     [string]$LeaveOut = '',
     [switch]$Stats,
+    # VICTORY_PROFILE=1: a timestamp before each draw, dispatch and copy of the title's lists; every 5 s the card's time
+    # per frame by kind of command and the 16 passes (shader sets, by hash) that took it longest. Any build; some 16 MB
+    # of the card's memory.
+    [switch]$GpuProfile,
+    # The levers the first runs measured, together: the texture clamp at 1024 (unless -TexMaxDim is given), textures
+    # past the card's budget kept on the card small (-NoTexturesInPc -SmallWhenFull), and -GpuProfile.
+    [switch]$Fast,
     # Without the commit-by-kind line once a minute (VICTORY_MEMORY_MAP=1, on here: one long frame a minute).
     [switch]$NoMemoryMap,
     [switch]$PrepareOnly,
@@ -65,6 +76,10 @@ param(
     [hashtable]$More = @{}
 )
 $ErrorActionPreference = 'Stop'
+if ($Fast) {
+    if ($TexMaxDim -eq 0) { $TexMaxDim = 1024 }
+    $NoTexturesInPc = $true; $SmallWhenFull = $true; $GpuProfile = $true
+}
 $repo = Split-Path $PSScriptRoot -Parent
 if (-not $Root) { $Root = Split-Path $repo -Parent }
 if (-not $Victory) {
@@ -135,6 +150,7 @@ if (-not $NoMemoryMap) { $settings.VICTORY_MEMORY_MAP = '1' }
 # The fork's memory line every few seconds: the card's, the shared and the physical memory (log only).
 $settings.FOXH_MEM_LOG = '1'
 if ($Stats) { $settings.VICTORY_PANEL = '1' }
+if ($GpuProfile) { $settings.VICTORY_PROFILE = '1' }
 $settings.VICTORY_CACHE_DIR = Join-Path $Root 'cache'
 foreach ($k in $More.Keys) { $settings[$k] = [string]$More[$k] }
 $console = if ($SeriesX) { 'series-x' } else { 'series-s' }

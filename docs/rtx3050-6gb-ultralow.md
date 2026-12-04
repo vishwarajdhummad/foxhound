@@ -128,6 +128,23 @@ title's own upscaler.
 .\scripts\play-6gb.ps1 -Exe <game.exe> -Ambient constant     # 5. a cheaper lighting estimate
 ```
 
+### Where a frame goes
+
+The release build measures it already: every 5 s a frame-rate line gives the CPU's time preparing a frame, the
+card's time and the time copying back, and `-GpuProfile` (`VICTORY_PROFILE=1`, any build) puts a timestamp before
+each command of the title's lists and logs the card's time by kind of command and the 16 passes (shader sets, by
+hash) that took it longest. The summary gives the medians in game (loading screens apart) and ranks the passes
+over the whole run; their hashes are what `-LeaveOut` takes.
+
+Run 3 in game: 1.9 frames a second, 519 ms a frame: the CPU 70 ms, the card 420 ms (81 %), copying back 16 ms,
+while some 16,000 textures were read by the card from the PC's memory and the PC had 259 MB of physical memory
+free. `-Fast` puts together what that measured: `-TexMaxDim 1024 -NoTexturesInPc -SmallWhenFull -GpuProfile`.
+
+```powershell
+.\scripts\play-6gb.ps1 -Exe <game.exe> -Fast                    # the measured levers and the card's profile
+.\scripts\play-6gb.ps1 -Exe <game.exe> -Fast -TexMaxDim 512     # with a harder clamp
+```
+
 Play the same stretch each time (a few minutes from the same save). After each run:
 `.\scripts\log-summary-6gb.ps1` prints the switches, frame times over the run (median, p95, p99, frames over 50 and
 100 ms), the card's memory, the PC's memory and commit, the fork's lines and faults.
