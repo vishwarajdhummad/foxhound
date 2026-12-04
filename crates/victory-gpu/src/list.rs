@@ -1006,6 +1006,10 @@ extern "system" fn copy_resource(this: This, dst: This, src: This) {
             return;
         };
         crate::host::prof::mark(list, crate::host::prof::COPY, 0, String::new);
+        // The fork's clamp (`FOXH_TEX_MAX_DIM`): both kept whole, levels and
+        // all, before their host copies are asked for (nothing otherwise).
+        crate::resource::keep_whole(dst);
+        crate::resource::keep_whole(src);
         if let (Some(to), Some(from)) = (
             crate::resource::host_resource(dst),
             crate::resource::host_resource(src),
@@ -1104,6 +1108,12 @@ extern "system" fn copy_texture_region(
         else {
             return;
         };
+        // The fork's clamp (`FOXH_TEX_MAX_DIM`): both kept whole, since the
+        // copy names their levels, before their host copies are asked for
+        // (nothing otherwise; buffers pass). Whether the destination's
+        // replaced copy held the title's: see the first copy into it below.
+        let dst_held_title = crate::resource::keep_whole(dst.resource);
+        crate::resource::keep_whole(src.resource);
         let Some(to) = crate::resource::host_resource(dst.resource) else {
             // Texture to buffer: a read back. The list copies the texels
             // into a host buffer of ours; once it has run they go to the
@@ -1219,7 +1229,13 @@ extern "system" fn copy_texture_region(
         });
         if over != 0 && crate::texture::title_written(to) && !crate::texture::host_wrote(dst.resource as usize) {
             // One a list uploaded, or a draw sampled, holds the title's.
-            if over == 2 && !list.used(dst.resource as usize) && !crate::texture::is_staged(dst.resource) {
+            // (Nor one whose copy the fork's clamp began later, replaced just
+            // now, if that copy held the title's.)
+            if over == 2
+                && !list.used(dst.resource as usize)
+                && !crate::texture::is_staged(dst.resource)
+                && !dst_held_title
+            {
                 if let Some(host) = crate::host::host() {
                     ensure_state(list, dst.resource, COPY_DEST);
                     let _ = list.first_use(dst.resource as usize);
@@ -1422,6 +1438,13 @@ extern "system" fn resolve(
     src_sub: u32,
     format: u32,
 ) {
+    // The fork's clamp (`FOXH_TEX_MAX_DIM`): both kept whole, since the
+    // resolve names their levels (nothing otherwise).
+    #[cfg(windows)]
+    {
+        crate::resource::keep_whole(dst);
+        crate::resource::keep_whole(src);
+    }
     #[cfg(windows)]
     if let Some(list) = host_list(this)
         && let (Some(to), Some(from)) = (

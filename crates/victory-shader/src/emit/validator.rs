@@ -2,7 +2,9 @@
 //! offline batch. Translated shaders do not need it: they carry the
 //! container hash we compute (`container::hash`).
 //!
-//! The DLL is found at `VICTORY_DXIL` if set, else the newest Windows SDK's
+//! The DLL is found at `VICTORY_DXIL` if set, else (with `FOXH_DXC_LOCAL=1`,
+//! the `rtx3050-6gb-ultralow` fork's switch) `dxc\dxil.dll` beside this
+//! program if it is there, else the newest Windows SDK's
 //! `bin\<version>\x64\dxil.dll`, else wherever `LoadLibrary` finds it.
 
 use std::ffi::c_void;
@@ -26,6 +28,13 @@ const IID_IDXC_VALIDATOR: Guid = Guid(
     0x1fd7,
     0x4826,
     [0x98, 0x11, 0x28, 0x57, 0xe7, 0x97, 0xf4, 0x9a],
+);
+/// `IDxcVersionInfo`, which DXC's validator object has too.
+const IID_IDXC_VERSION_INFO: Guid = Guid(
+    0xb04f_5b50,
+    0x2059,
+    0x4f12,
+    [0xa8, 0xff, 0xa1, 0xe0, 0xcd, 0xe1, 0xcc, 0x7e],
 );
 /// `DxcValidatorFlags_InPlaceEdit`: sign the container we pass.
 const IN_PLACE_EDIT: u32 = 1;
@@ -122,6 +131,9 @@ impl Validator {
         if let Some(p) = std::env::var_os("VICTORY_DXIL") {
             return Some(p.into());
         }
+        if let Some(local) = Self::local_path() {
+            return Some(local);
+        }
         let kits = PathBuf::from(r"C:\Program Files (x86)\Windows Kits\10\bin");
         let mut versions: Vec<PathBuf> = std::fs::read_dir(&kits)
             .ok()?
@@ -131,6 +143,37 @@ impl Validator {
             .collect();
         versions.sort();
         versions.pop()
+    }
+
+    /// `dxc\dxil.dll` beside this program (a DXC release's), with the
+    /// `rtx3050-6gb-ultralow` fork's `FOXH_DXC_LOCAL=1` and if it is there.
+    pub fn local_path() -> Option<PathBuf> {
+        if std::env::var_os("FOXH_DXC_LOCAL").is_none_or(|v| v != "1") {
+            return None;
+        }
+        let dll = std::env::current_exe().ok()?.parent()?.join("dxc").join("dxil.dll");
+        dll.is_file().then_some(dll)
+    }
+
+    /// The validator's version, major and minor (`IDxcVersionInfo`);
+    /// `None` if it does not say.
+    pub fn version(&self) -> Option<(u32, u32)> {
+        // SAFETY: QueryInterface (slot 0) of our object for IDxcVersionInfo,
+        // then its GetVersion (slot 3) and Release.
+        unsafe {
+            let mut info: Object = std::ptr::null_mut();
+            let query: unsafe extern "system" fn(Object, *const Guid, *mut Object) -> Hresult =
+                method(self.object, 0);
+            if query(self.object, &IID_IDXC_VERSION_INFO, &mut info) < 0 || info.is_null() {
+                return None;
+            }
+            let (mut major, mut minor) = (0u32, 0u32);
+            let get: unsafe extern "system" fn(Object, *mut u32, *mut u32) -> Hresult =
+                method(info, 3);
+            let hr = get(info, &mut major, &mut minor);
+            release(info);
+            (hr >= 0).then_some((major, minor))
+        }
     }
 
     /// Loads `path`'s validator (or `dxil.dll` from the DLL search path).
@@ -217,5 +260,22 @@ impl Drop for Validator {
     fn drop(&mut self) {
         // SAFETY: we own one reference.
         unsafe { release(self.object) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Validator;
+
+    /// The validator of a Windows SDK (or `VICTORY_DXIL`'s) says its
+    /// version: 1.x for every DXC release with `IDxcVersionInfo`.
+    #[test]
+    fn the_validator_says_its_version() {
+        let Ok(v) = Validator::load(Validator::default_path().as_deref()) else {
+            eprintln!("no dxil.dll here; skipped");
+            return;
+        };
+        let (major, minor) = v.version().expect("IDxcVersionInfo answered");
+        assert_eq!(major, 1, "validator {major}.{minor}");
     }
 }

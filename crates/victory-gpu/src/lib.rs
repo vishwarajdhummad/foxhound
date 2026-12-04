@@ -64,6 +64,8 @@ mod port;
 #[cfg(windows)]
 mod land;
 pub mod list;
+// The rtx3050-6gb-ultralow fork's switches (`FOXH_LOW_VRAM_6GB`).
+mod lowvram;
 pub mod object;
 pub mod pipeline;
 #[cfg(windows)]

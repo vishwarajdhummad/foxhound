@@ -9,6 +9,8 @@ mod agility;
 mod caches;
 mod census;
 mod inspect;
+// The rtx3050-6gb-ultralow fork's preset (`FOXH_LOW_VRAM_6GB`).
+mod lowvram;
 #[cfg(all(windows, feature = "diagnostics"))]
 mod replay;
 mod run;
@@ -247,6 +249,9 @@ enum Console {
 }
 
 fn main() -> Result<()> {
+    // The rtx3050-6gb-ultralow fork's preset (`FOXH_LOW_VRAM_6GB=1`): before any other thread
+    // runs or anything reads a switch. Said once the log is set up.
+    let preset = lowvram::apply();
     // Before anything uses Direct3D 12: the Agility SDK version it reads (agility.rs).
     #[cfg(windows)]
     agility::match_d3d12_core();
@@ -257,6 +262,9 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     victory_hle::reserve_upload_space();
     victory_core::logging::init("info");
+    for line in &preset {
+        eprintln!("foxh: {line}");
+    }
     // Address space for the title's large heaps, before others take it.
     #[cfg(windows)]
     victory_hle::modules::xmem::reserve_title_spare();

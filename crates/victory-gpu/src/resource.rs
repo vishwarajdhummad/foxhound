@@ -1427,6 +1427,9 @@ struct Hosted {
     /// detailed level whose memory is all there ([`show_whole_from`]; 0:
     /// all of it is, or nothing was said). Its views begin there.
     partly: std::sync::atomic::AtomicU32,
+    /// The title copies into or out of it on the card, naming its levels:
+    /// the `rtx3050-6gb-ultralow` fork's clamp leaves it whole ([`keep_whole`]).
+    unclamped: std::sync::atomic::AtomicBool,
 }
 
 /// Whether a texture the title places in memory is read, kept and uploaded
@@ -1520,6 +1523,100 @@ fn base_level(desc: &ResourceDesc, first: u32) -> u32 {
     base
 }
 
+/// The lowest level a host copy of a texture described by `desc` begins at
+/// under the `rtx3050-6gb-ultralow` fork's clamp
+/// (`crate::lowvram::texture_max_dim`): the first level whose sides are both
+/// at most that many texels, kept to one the host can have as level 0
+/// ([`base_level`]: placed 2D textures the title fills, of several levels,
+/// neither arrays nor targets). With `FOXH_TEX_CLAMP_BC_ONLY` (on unless
+/// `=0`) only block-compressed formats. 0: no clamp.
+#[cfg(windows)]
+fn clamp_floor(desc: &ResourceDesc) -> u32 {
+    /// The texels a side of one element of a block-compressed format ([`element`]).
+    const BLOCK_TEXELS: u64 = 4;
+    let Some(max_dim) = crate::lowvram::texture_max_dim() else {
+        return 0;
+    };
+    let block_compressed = element(desc.format).is_some_and(|(_, texels)| texels == BLOCK_TEXELS);
+    if crate::lowvram::block_compressed_only() && !block_compressed {
+        return 0;
+    }
+    let levels = u32::from(desc.mip_levels);
+    let first =
+        crate::lowvram::first_level_within(desc.width, u64::from(desc.height), levels, max_dim);
+    if first == 0 { 0 } else { base_level(desc, first) }
+}
+
+/// [`clamp_floor`] for texture `r`: 0 once it is kept whole ([`keep_whole`]).
+#[cfg(windows)]
+fn clamp_floor_of(r: &Resource) -> u32 {
+    use std::sync::atomic::Ordering::Relaxed;
+    if r.host.unclamped.load(Relaxed) { 0 } else { clamp_floor(&r.desc) }
+}
+
+/// The title copies into or out of texture `this` on the card (a copy, a
+/// read back or a resolve: it names the texture's levels as subresources, as
+/// a bake into an atlas does): the `rtx3050-6gb-ultralow` fork's clamp
+/// (`FOXH_TEX_MAX_DIM`) leaves it whole from now on, since a host copy
+/// without the title's larger levels has other subresources than the
+/// title's, and the copy would name ones it lacks or others than meant.
+/// Once per texture, before the copy asks for its host copy; nothing unless
+/// the clamp is on.
+///
+/// A host copy the clamp began later is replaced, as by [`want_level`]: the
+/// copy's own `host_resource` makes the new one at once, filled from title
+/// memory by the usual upload rules; its slots are made again
+/// ([`remade_due`]) and show the old copy until then. Returns whether the
+/// old copy held the title's contents (a list had uploaded them), so that
+/// a first copy into it uploads them first, as it would have before
+/// (`list::copy_texture_region`). (As for upstream's replacements: a list
+/// that already uploaded the old copy does not upload the new one, so a copy
+/// later in that same list reads or keeps texels not filled yet.)
+#[cfg(windows)]
+pub(crate) fn keep_whole(this: This) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    if this.is_null() || crate::lowvram::texture_max_dim().is_none() {
+        return false;
+    }
+    let r = resource(this);
+    if r.desc.dimension == BUFFER
+        || r.host.unclamped.load(Relaxed)
+        || r.host.unclamped.swap(true, Relaxed)
+    {
+        return false;
+    }
+    // (Not one the clamp leaves whole anyway: a render target, a small one ...)
+    let floor = clamp_floor(&r.desc);
+    if floor == 0 {
+        return false;
+    }
+    let mut made = r.host.made.lock().unwrap_or_else(|e| e.into_inner());
+    // A copy that begins past the clamp's level was begun there by
+    // upstream's rules (the levels its views show, made small for want of
+    // room): left as it is.
+    let replace = made.as_ref().is_some_and(|(host, _)| host.base > 0 && host.base <= floor);
+    crate::lowvram::note_kept_whole(r.desc.width, r.desc.height, replace);
+    if !replace {
+        return false;
+    }
+    // The clamp's copy, marked small since for want of room (`make_small`
+    // marks a copy without all its levels so): the mark goes with it, else
+    // the new copy would begin at that level again (`grow_small` passes over
+    // a texture without the mark).
+    r.host.small.store(0, Relaxed);
+    // Under the lock, as in `want_level`.
+    let held_title = crate::texture::is_staged(this);
+    crate::texture::unstage(this);
+    r.host.grown.store(true, Relaxed);
+    HELD[2].fetch_add(1, Relaxed);
+    if let Some(old) = made.take() {
+        REPLACED.lock().unwrap_or_else(|e| e.into_inner()).push((crate::host::moment(), old));
+    }
+    drop(made);
+    remade_due(r);
+    held_title
+}
+
 /// The bytes of title memory a placed texture with the resource description
 /// `desc` is read from for a view that starts at level `first`; `None` as
 /// [`placed_bytes`]. Remembered: asked for every slot that is looked at.
@@ -1587,7 +1684,12 @@ pub(crate) fn want_level(this: This, first: u32) {
         r.host.wanted.fetch_min(first, Relaxed);
         return;
     }
-    if host.base == 0 || host.base <= base_level(&r.desc, first) {
+    // (A copy the fork's clamp began later, `FOXH_TEX_MAX_DIM`, holds all its
+    // views may have of it: replaced, the next one would begin there again.)
+    if host.base == 0
+        || host.base <= base_level(&r.desc, first)
+        || host.base <= clamp_floor_of(r)
+    {
         return;
     }
     r.host.wanted.store(first, Relaxed);
@@ -1807,7 +1909,13 @@ pub(crate) fn grow_small(most: u64) -> usize {
             let asked = r.host.wanted.load(Relaxed);
             if made
                 .as_ref()
-                .is_some_and(|(host, _)| host.base > 0 && (asked == u32::MAX || host.base > base_level(&r.desc, asked)))
+                .is_some_and(|(host, _)| {
+                    host.base > 0
+                        && (asked == u32::MAX || host.base > base_level(&r.desc, asked))
+                        // (Not when the fork's clamp began it there: made
+                        // again, it would begin there again.)
+                        && host.base > clamp_floor_of(r)
+                })
             {
                 crate::texture::unstage(at as This);
                 r.host.grown.store(true, Relaxed);
@@ -2306,6 +2414,14 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             // Made small for want of room ([`make_small`]): from that level
             // on (a level the host can have as level 0, as `base` is).
             base = base.max(r.host.small.load(Relaxed));
+            // The fork's clamp (`FOXH_TEX_MAX_DIM`, under `FOXH_LOW_VRAM_6GB=1`):
+            // no level larger than that a side, whatever the views ask; they
+            // show from this level on, as for a copy made small.
+            let floor = clamp_floor_of(r);
+            if floor > base {
+                crate::lowvram::note_clamped(r.desc.width, r.desc.height, floor);
+                base = floor;
+            }
         }
         // Made by a first use (a list, not the texture pass, which asks for
         // room itself) while the card's memory is past its budget: in free
@@ -4507,6 +4623,7 @@ fn hand_out_resource(
             grown: std::sync::atomic::AtomicBool::new(false),
             small: std::sync::atomic::AtomicU32::new(0),
             partly: std::sync::atomic::AtomicU32::new(0),
+            unclamped: std::sync::atomic::AtomicBool::new(false),
         },
     });
     // The host copy waits for the texture's first use ([`Hosted`]).

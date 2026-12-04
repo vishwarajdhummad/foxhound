@@ -254,9 +254,15 @@ pub fn run(
     victory_shader::emit::set_host_rdna(std::env::var_os("VICTORY_HOST_RDNA").is_some_and(|v| v == "1"));
     let dll = validate.then(Validator::default_path).flatten();
     if validate {
-        Validator::load(dll.as_deref()).map_err(anyhow::Error::msg)?;
+        let checked = Validator::load(dll.as_deref()).map_err(anyhow::Error::msg)?;
+        // The rtx3050-6gb-ultralow fork's `FOXH_DXC_LOCAL=1`: the validator's version too.
+        let version = std::env::var_os("FOXH_DXC_LOCAL")
+            .is_some_and(|v| v == "1")
+            .then(|| checked.version())
+            .flatten()
+            .map_or(String::new(), |(major, minor)| format!(" (validator {major}.{minor})"));
         println!(
-            "validator    {}",
+            "validator    {}{version}",
             dll.as_ref()
                 .map_or("dxil.dll".into(), |p| p.display().to_string())
         );
